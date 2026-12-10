@@ -24,6 +24,7 @@ from mootloop.models.demo import (
 )
 from mootloop.models.demo_preparation import AuthoredStrategy, DemoPreparation
 from mootloop.models.document_task import DocumentTaskInput
+from mootloop.models.journal_snapshot import snapshot_object_data
 from mootloop.models.replay import PreparedReplay, ReplayResponse
 from mootloop.models.run import TurnRecord, TurnSpec
 from mootloop.orchestrator import operative_draft_records, run_with_provider, start_run
@@ -97,7 +98,7 @@ def _text(record: TurnRecord) -> str:
                 *map(str, output["limitations"]),
             ]
         )
-    return json.dumps(output, indent=2, ensure_ascii=False)
+    return json.dumps(snapshot_object_data(output), indent=2, ensure_ascii=False)
 
 
 def _stage(

@@ -221,9 +221,12 @@ def test_mutated_intent_payload_is_revalidated_at_delivery(
     vault, queue = _vault(tmp_path)
     _start(vault, _intent())
     events = read_events(vault, RUN_ID)
-    started = next(event for event in events if isinstance(event, RunStarted))
+    index = next(i for i, event in enumerate(events) if isinstance(event, RunStarted))
+    started = events[index].model_copy(deep=True)
+    assert isinstance(started, RunStarted)
     assert started.queue_intent is not None
     started.queue_intent.payload["later"] = "mutation"
+    events[index] = started
     monkeypatch.setattr(outbox, "read_events", lambda _vault, _run_id: events)
 
     with pytest.raises(OrchestratorError, match="invalid queue intent"):

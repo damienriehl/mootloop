@@ -380,7 +380,7 @@ def _role_directive(ctx: StageContext, instruction: str) -> str:
 
 
 def _rubric_context(
-    ctx: StageContext, draft: dict[str, Any] | None, extra: dict[str, Any]
+    ctx: StageContext, draft: Mapping[str, Any] | None, extra: dict[str, Any]
 ) -> dict[str, Any]:
     base: dict[str, Any] = {
         "directive": _role_directive(

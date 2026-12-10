@@ -10,12 +10,13 @@ output schema (the derailment contract, plan D11). The schema registry
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, field_validator
 
 from mootloop.models.common import RequestId, RunId, StrictModel, TurnId
 from mootloop.models.gates import GateResult
+from mootloop.models.journal_snapshot import SnapshotModel, SnapshotObject, SnapshotSequence
 
 
 class PersonaName(StrEnum):
@@ -65,7 +66,7 @@ SCHEMA_RUBRIC = "rubric_score"
 SCHEMA_CITE_CHECK = "cite_check"
 
 
-class TurnSpec(StrictModel):
+class TurnSpec(SnapshotModel):
     """Everything a driver needs to run one persona turn — and nothing more.
 
     ``prompt_context`` carries the injected inputs (request text, facts, prior
@@ -78,7 +79,7 @@ class TurnSpec(StrictModel):
     persona: PersonaName
     request_id: RequestId | None = None
     stage: str
-    prompt_context: dict[str, Any] = Field(default_factory=dict)
+    prompt_context: SnapshotObject = Field(default_factory=dict, validate_default=True)
     output_schema_name: str
     attempt: int = 1
     model: str | None = None  # resolved from the run's budget tier at plan time (D5)
@@ -212,13 +213,13 @@ TurnOutput = (
 )
 
 
-class TurnRecord(StrictModel):
+class TurnRecord(SnapshotModel):
     """A completed turn: its spec, the validated output (as a dict), the gate
     results it cleared, and when it landed."""
 
     spec: TurnSpec
-    output: dict[str, Any]
-    gate_results: list[GateResult] = Field(default_factory=list)
+    output: SnapshotObject
+    gate_results: SnapshotSequence[GateResult] = ()
     completed_at: str
 
 

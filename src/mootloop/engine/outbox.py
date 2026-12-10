@@ -64,7 +64,7 @@ def _work_item(started: RunStarted, intent: QueueIntent) -> WorkItem:
         kind=intent.kind,
         enqueued_at=intent.enqueued_at,
         visible_at=intent.enqueued_at,
-        payload=intent.payload,
+        payload=dict(intent.payload),
     )
 
 

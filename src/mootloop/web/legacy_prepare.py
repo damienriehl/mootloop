@@ -12,6 +12,7 @@ from mootloop.decisions import DecisionStore
 from mootloop.export import deliverables_dir
 from mootloop.gate_ledger import build_ledger
 from mootloop.journal import load_state
+from mootloop.models.journal_snapshot import snapshot_object_data
 from mootloop.models.matter import MatterConfig
 from mootloop.models.panels import PanelReport
 from mootloop.models.requests import code_from_request_id
@@ -147,7 +148,7 @@ def api_request_turns(vault: Path, request_id: str) -> list[dict[str, Any]]:
             "attempt": r.spec.attempt,
             "model": r.spec.model,
             "completed_at": r.completed_at,
-            "output": r.output,
+            "output": snapshot_object_data(r.output),
             "gates": [{"gate": g.gate, "status": g.status} for g in r.gate_results],
         }
         for r in records
