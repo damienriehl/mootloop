@@ -57,6 +57,7 @@ from mootloop.models.events import (
     TurnDiscarded,
     TurnIntent,
 )
+from mootloop.models.journal_snapshot import JOURNAL_SNAPSHOT
 from mootloop.models.run import TurnRecord
 from mootloop.persistence import append_fsync_line
 from mootloop.vault import safe_vault_path
@@ -167,7 +168,7 @@ def _prefix_intact(snapshot: bytes, prefix: _ParsedPrefix) -> bool:
 
 
 def read_events(vault_root: Path | str, run_id: str) -> list[JournalEvent]:
-    """Read committed events without modifying an incomplete writer's tail.
+    """Return a fresh list of immutable committed events, leaving an incomplete tail untouched.
 
     Lines are split on ``\\n`` — the byte the writer actually appends — so a record
     carrying a raw U+2028/U+2029 or form feed stays one line, as `tail_events` has
@@ -182,16 +183,17 @@ def read_events(vault_root: Path | str, run_id: str) -> list[JournalEvent]:
     with path.open("rb") as handle:
         snapshot = handle.read()
     cached = _CACHE.get(key)
-    if cached is not None and not _prefix_intact(snapshot, cached):
-        cached = None
+    if cached is not None:
+        if not _prefix_intact(snapshot, cached):
+            cached = None
+        elif len(snapshot) == cached.offset:
+            _store(key, cached)
+            return list(cached.events)
     start = cached.offset if cached is not None else 0
     events: list[JournalEvent] = list(cached.events) if cached is not None else []
     chunk = snapshot[start:]
 
-    # An empty chunk (nothing appended, or an empty file) falls through: the loop does
-    # not run, and the store below re-seats the unchanged prefix and keeps it hot.
     consumed = 0  # bytes of complete lines parsed out of `chunk`
-    cacheable = len(events)  # events at `start + consumed`
     pos = 0
     while pos < len(chunk):
         newline = chunk.find(b"\n", pos)
@@ -200,17 +202,16 @@ def read_events(vault_root: Path | str, run_id: str) -> list[JournalEvent]:
         line = chunk[pos : newline + 1]
         stripped = line.strip()
         if stripped:
-            events.append(_EVENT_ADAPTER.validate_json(stripped))
+            events.append(_EVENT_ADAPTER.validate_json(stripped, context=JOURNAL_SNAPSHOT))
         pos = newline + 1
         consumed = pos
-        cacheable = len(events)
 
     offset = start + consumed
     # Hash the same immutable byte snapshot that supplied the parsed events. Reopening
     # here lets a concurrent same-length rewrite pair old events with the new bytes'
     # digest, making that stale pairing look valid on the next cached read.
     digest = hashlib.sha256(snapshot[:offset]).digest()
-    _store(key, _ParsedPrefix(offset, events[:cacheable], digest))
+    _store(key, _ParsedPrefix(offset, list(events), digest))
     return events
 
 

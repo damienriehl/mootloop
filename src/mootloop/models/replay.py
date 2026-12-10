@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, model_validator
 
 from mootloop.models.common import StrictModel, VersionedModel
+from mootloop.models.journal_snapshot import SnapshotObject
 from mootloop.models.run import OUTPUT_SCHEMAS
 
 
@@ -15,7 +16,7 @@ class ReplayResponse(StrictModel):
     stage: str
     occurrence: int = Field(ge=1)
     output_schema_name: str
-    output: dict[str, Any]
+    output: SnapshotObject
 
     @model_validator(mode="after")
     def validate_output(self) -> ReplayResponse:

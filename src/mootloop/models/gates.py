@@ -12,9 +12,10 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from mootloop.models.common import StrictModel
+from mootloop.models.journal_snapshot import SnapshotModel, SnapshotSequence
 
 
-class GateFinding(StrictModel):
+class GateFinding(SnapshotModel):
     """One specific reason a gate reached its verdict (``code`` + human message)."""
 
     code: str
@@ -22,9 +23,9 @@ class GateFinding(StrictModel):
     locator: str | None = None
 
 
-class _GateBase(StrictModel):
+class _GateBase(SnapshotModel):
     gate: str
-    findings: list[GateFinding] = Field(default_factory=list)
+    findings: SnapshotSequence[GateFinding] = Field(default_factory=tuple)
 
 
 class GatePass(_GateBase):

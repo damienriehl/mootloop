@@ -371,9 +371,9 @@ class _CountingAdapter:
     def __init__(self) -> None:
         self.bytes = 0
 
-    def validate_json(self, data: bytes | str):  # type: ignore[no-untyped-def]
+    def validate_json(self, data: bytes | str, *, context=None):  # type: ignore[no-untyped-def]
         self.bytes += len(data)
-        return _EVENT_ADAPTER.validate_json(data)
+        return _EVENT_ADAPTER.validate_json(data, context=context)
 
     def dump_json(self, obj: object) -> bytes:
         return _EVENT_ADAPTER.dump_json(obj)  # type: ignore[arg-type]
@@ -383,6 +383,67 @@ def _parsed_bytes(monkeypatch: pytest.MonkeyPatch) -> _CountingAdapter:
     counter = _CountingAdapter()
     monkeypatch.setattr(journal, "_EVENT_ADAPTER", counter)
     return counter
+
+
+@pytest.mark.parametrize("cache_state", ["cold", "warm", "append"])
+def test_read_events_isolates_cached_events(tmp_path: Path, cache_state: str) -> None:
+    turn_id = f"{RUN}-t0000"
+    started = _started()
+    completed = TurnCompleted(record=_turn_record(turn_id))
+    append(tmp_path, RUN, started)
+    if cache_state == "append":
+        read_events(tmp_path, RUN)
+    append(tmp_path, RUN, completed)
+    if cache_state == "warm":
+        read_events(tmp_path, RUN)
+
+    events = read_events(tmp_path, RUN)
+    read_started, read_completed = events
+    assert isinstance(read_started, RunStarted)
+    assert isinstance(read_completed, TurnCompleted)
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        read_started.task = "edited task"
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        read_completed.record.completed_at = "2099-01-01T00:00:00+00:00"
+    with pytest.raises(TypeError):
+        read_completed.record.output["response_text"] = "edited response"
+    supplied_fields = read_started.model_dump(exclude_unset=True)
+    read_started.model_fields_set.clear()
+    assert read_started.model_dump(exclude_unset=True) == supplied_fields
+    events.clear()
+
+    reread = read_events(tmp_path, RUN)
+    assert reread[0] is read_started
+    assert reread[1] is read_completed
+    assert [event.model_dump(mode="json") for event in reread] == [
+        event.model_dump(mode="json") for event in (started, completed)
+    ]
+    state = fold(reread)
+    assert state.task == started.task
+    assert state.completed_turns[turn_id] is read_completed.record
+
+
+def test_cached_turn_payloads_are_recursively_read_only(tmp_path: Path) -> None:
+    record = _turn_record(f"{RUN}-t0000")
+    record.spec.prompt_context["facts"] = [{"text": "original fact"}]
+    record.output["objections"] = [{"text": "original objection"}]
+    append(tmp_path, RUN, TurnCompleted(record=record))
+
+    event = read_events(tmp_path, RUN)[0]
+    assert isinstance(event, TurnCompleted)
+    cached = event.record
+    with pytest.raises(TypeError):
+        cached.spec.prompt_context["facts"][0]["text"] = "edited fact"
+    with pytest.raises(TypeError):
+        cached.output["objections"][0] = {}
+    with pytest.raises(TypeError):
+        cached.output["objections"][0]["text"] = "edited objection"
+    assert isinstance(cached.gate_results, tuple)
+    assert isinstance(cached.gate_results[0].findings, tuple)
+
+    editable = cached.model_copy(deep=True)
+    editable.output["objections"][0]["text"] = "local edit"
+    assert cached.model_dump(mode="json") == record.model_dump(mode="json")
 
 
 def test_repeated_reads_parse_only_the_appended_bytes(
@@ -476,11 +537,11 @@ def test_cache_digest_and_events_come_from_one_file_snapshot(
         def __init__(self) -> None:
             self.rewritten = False
 
-        def validate_json(self, data: bytes | str):  # type: ignore[no-untyped-def]
+        def validate_json(self, data: bytes | str, *, context=None):  # type: ignore[no-untyped-def]
             if not self.rewritten:
                 self.rewritten = True
                 path.write_bytes(rewritten)
-            return _EVENT_ADAPTER.validate_json(data)
+            return _EVENT_ADAPTER.validate_json(data, context=context)
 
         def dump_json(self, obj: object) -> bytes:
             return _EVENT_ADAPTER.dump_json(obj)  # type: ignore[arg-type]
@@ -539,13 +600,13 @@ def test_reader_cannot_truncate_a_concurrent_recovery_append(
     class RecoveryAdapter(_CountingAdapter):
         recovered = False
 
-        def validate_json(self, data: bytes | str):  # type: ignore[no-untyped-def]
+        def validate_json(self, data: bytes | str, *, context=None):  # type: ignore[no-untyped-def]
             if not self.recovered:
                 self.recovered = True
                 # A recovery writer commits after the reader took its snapshot.
                 path.write_bytes(prefix)
                 append(tmp_path, RUN, RunFinished(status="finished"))
-            return super().validate_json(data)
+            return super().validate_json(data, context=context)
 
     monkeypatch.setattr(journal, "_EVENT_ADAPTER", RecoveryAdapter())
     assert [type(event) for event in read_events(tmp_path, RUN)] == [RunStarted]

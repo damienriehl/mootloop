@@ -22,6 +22,7 @@ from mootloop.models.common import (
     canonical_json_sha256,
 )
 from mootloop.models.gates import GateResult
+from mootloop.models.journal_snapshot import SnapshotModel, SnapshotObject, snapshot_object_data
 from mootloop.models.run import TurnRecord
 
 # Run lifecycle statuses (plan D5/Phase 5). ``capped`` is a graceful budget
@@ -46,11 +47,7 @@ RunStatus = Literal[
 RunMode = Literal["autonomous", "gated", "observed"]
 
 
-def _payload_sha256(payload: dict[str, Any]) -> str:
-    return canonical_json_sha256(payload)
-
-
-class QueueIntent(StrictModel):
+class QueueIntent(SnapshotModel):
     """Immutable logical work committed atomically with ``RunStarted``.
 
     The queue is a derived at-least-once delivery mechanism. Exact payload bytes and
@@ -62,7 +59,7 @@ class QueueIntent(StrictModel):
     lane: Literal["interactive", "run"]
     kind: str
     enqueued_at: str
-    payload: dict[str, Any] = Field(default_factory=dict)
+    payload: SnapshotObject = Field(default_factory=dict, validate_default=True)
     payload_sha256: str
 
     @classmethod
@@ -82,12 +79,12 @@ class QueueIntent(StrictModel):
             kind=kind,
             enqueued_at=enqueued_at,
             payload=exact_payload,
-            payload_sha256=_payload_sha256(exact_payload),
+            payload_sha256=canonical_json_sha256(exact_payload),
         )
 
     @model_validator(mode="after")
     def _digest_matches_payload(self) -> QueueIntent:
-        if self.payload_sha256 != _payload_sha256(self.payload):
+        if self.payload_sha256 != canonical_json_sha256(snapshot_object_data(self.payload)):
             raise ValueError("payload_sha256 does not match queue intent payload")
         return self
 
@@ -108,7 +105,7 @@ def validate_run_queue_intent(intent: QueueIntent, *, matter_id: str, run_id: st
     return validated
 
 
-class RunStarted(StrictModel):
+class RunStarted(SnapshotModel):
     kind: Literal["run_started"] = "run_started"
     run_id: RunId
     matter_id: MatterId
@@ -141,7 +138,7 @@ class RunStarted(StrictModel):
         return self
 
 
-class RunEnqueued(StrictModel):
+class RunEnqueued(SnapshotModel):
     """Durable acknowledgment that the launch intent reached the queue.
 
     This is informational and deliberately does not affect the folded run lifecycle.
@@ -152,17 +149,17 @@ class RunEnqueued(StrictModel):
     payload_sha256: str
 
 
-class StageStarted(StrictModel):
+class StageStarted(SnapshotModel):
     kind: Literal["stage_started"] = "stage_started"
     stage: str
 
 
-class TurnCompleted(StrictModel):
+class TurnCompleted(SnapshotModel):
     kind: Literal["turn_completed"] = "turn_completed"
     record: TurnRecord
 
 
-class TurnDiscarded(StrictModel):
+class TurnDiscarded(SnapshotModel):
     kind: Literal["turn_discarded"] = "turn_discarded"
     turn_id: TurnId
     reason: str
@@ -173,13 +170,13 @@ class TurnDiscarded(StrictModel):
     detail: str = ""
 
 
-class GateEvaluated(StrictModel):
+class GateEvaluated(SnapshotModel):
     kind: Literal["gate_evaluated"] = "gate_evaluated"
     turn_id: TurnId
     result: GateResult
 
 
-class SpendRecorded(StrictModel):
+class SpendRecorded(SnapshotModel):
     kind: Literal["spend_recorded"] = "spend_recorded"
     turn_id: TurnId
     input_tokens: int
@@ -194,12 +191,12 @@ class SpendRecorded(StrictModel):
     provider_call_id: str | None = None
 
 
-class RunFinished(StrictModel):
+class RunFinished(SnapshotModel):
     kind: Literal["run_finished"] = "run_finished"
     status: RunStatus
 
 
-class CapRaised(StrictModel):
+class CapRaised(SnapshotModel):
     """The hard budget cap was raised (``mootloop run raise-cap``). Reopens a capped
     run to ``running`` and lifts the effective cap (plan D5, resumable checkpoint)."""
 
@@ -207,7 +204,7 @@ class CapRaised(StrictModel):
     to_usd: float
 
 
-class DecisionRecorded(StrictModel):
+class DecisionRecorded(SnapshotModel):
     """An attorney-gate decision was resolved (plan P-28/D11). The authoritative copy
     lives in ``decisions/decisions.jsonl``; this is the journal's audit trail."""
 
@@ -221,7 +218,7 @@ class DecisionRecorded(StrictModel):
     decided_at: str
 
 
-class CheckpointReached(StrictModel):
+class CheckpointReached(SnapshotModel):
     """A gated-mode run paused at a stage boundary (or on open policy-delegable
     decisions). Cleared by ``CheckpointCleared`` (``mootloop run continue``)."""
 
@@ -229,14 +226,14 @@ class CheckpointReached(StrictModel):
     boundary: str
 
 
-class CheckpointCleared(StrictModel):
+class CheckpointCleared(SnapshotModel):
     """The operator cleared a gated-mode checkpoint; the run reopens to ``running``."""
 
     kind: Literal["checkpoint_cleared"] = "checkpoint_cleared"
     boundary: str
 
 
-class RunPaused(StrictModel):
+class RunPaused(SnapshotModel):
     """The run paused without finishing (plan FE-1). ``reason`` is generic free-form
     (e.g. ``"capacity"`` | ``"drain"`` | ``"manual"``). A paused run is non-terminal:
     it stops ticking but is not complete, and ``RunResumed`` reopens it to ``running``."""
@@ -245,13 +242,13 @@ class RunPaused(StrictModel):
     reason: str
 
 
-class RunResumed(StrictModel):
+class RunResumed(SnapshotModel):
     """The operator/worker resumed a paused run; it reopens to ``running`` (plan FE-1)."""
 
     kind: Literal["run_resumed"] = "run_resumed"
 
 
-class RunReopened(StrictModel):
+class RunReopened(SnapshotModel):
     """The operator reopened a ``needs_attention`` run (``mootloop run reopen``) after
     fixing what blocked it. Reopens the run to ``running``.
 
@@ -277,7 +274,7 @@ class RunReopened(StrictModel):
         return stripped
 
 
-class TurnIntent(StrictModel):
+class TurnIntent(SnapshotModel):
     """A spend write-ahead ledger entry (plan FD-6): recorded *before* a turn calls the
     provider. It is folded as *pending* spend until a matching ``SpendRecorded``
     for the same ``turn_id`` reconciles it. The cap counts every
