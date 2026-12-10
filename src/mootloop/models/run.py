@@ -219,7 +219,7 @@ class TurnRecord(SnapshotModel):
 
     spec: TurnSpec
     output: SnapshotObject
-    gate_results: SnapshotSequence[GateResult] = ()
+    gate_results: SnapshotSequence[GateResult] = Field(default_factory=tuple)
     completed_at: str
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 from pydantic import AfterValidator, BeforeValidator, PlainSerializer, ValidationInfo
 
@@ -87,4 +87,6 @@ SnapshotObject = Annotated[
     AfterValidator(_snapshot_object),
     PlainSerializer(snapshot_object_data),
 ]
-type SnapshotSequence[T] = Annotated[Sequence[T], AfterValidator(tuple)]
+_T = TypeVar("_T")
+# An implicit runtime alias keeps Pydantic's array schema inline.
+SnapshotSequence = Annotated[Sequence[_T], AfterValidator(tuple)]

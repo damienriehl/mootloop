@@ -25,7 +25,7 @@ class GateFinding(SnapshotModel):
 
 class _GateBase(SnapshotModel):
     gate: str
-    findings: SnapshotSequence[GateFinding] = ()
+    findings: SnapshotSequence[GateFinding] = Field(default_factory=tuple)
 
 
 class GatePass(_GateBase):
