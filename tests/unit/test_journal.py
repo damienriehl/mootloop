@@ -385,6 +385,32 @@ def _parsed_bytes(monkeypatch: pytest.MonkeyPatch) -> _CountingAdapter:
     return counter
 
 
+@pytest.mark.parametrize("cache_state", ["cold", "warm", "append"])
+def test_read_events_returns_detached_events(tmp_path: Path, cache_state: str) -> None:
+    turn_id = f"{RUN}-t0000"
+    started = _started()
+    completed = TurnCompleted(record=_turn_record(turn_id))
+    append(tmp_path, RUN, started)
+    if cache_state == "append":
+        read_events(tmp_path, RUN)
+    append(tmp_path, RUN, completed)
+    if cache_state == "warm":
+        read_events(tmp_path, RUN)
+
+    read_started, read_completed = read_events(tmp_path, RUN)
+    assert isinstance(read_started, RunStarted)
+    assert isinstance(read_completed, TurnCompleted)
+    read_started.task = "edited task"
+    read_completed.record.completed_at = "2099-01-01T00:00:00+00:00"
+    read_completed.record.output["response_text"] = "edited response"
+
+    reread = read_events(tmp_path, RUN)
+    assert reread == [started, completed]
+    state = fold(reread)
+    assert state.task == started.task
+    assert state.completed_turns[turn_id] == completed.record
+
+
 def test_repeated_reads_parse_only_the_appended_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

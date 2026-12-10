@@ -213,14 +213,18 @@ def test_post_validation_payload_mutation_fails_before_commit(tmp_path: Path) ->
     assert queue.snapshot() == []
 
 
-def test_cached_intent_payload_mutation_is_revalidated_at_delivery(tmp_path: Path) -> None:
+def test_mutated_intent_payload_is_revalidated_at_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mootloop.engine import outbox
+
     vault, queue = _vault(tmp_path)
     _start(vault, _intent())
-    started = next(
-        event for event in read_events(vault, RUN_ID) if isinstance(event, RunStarted)
-    )
+    events = read_events(vault, RUN_ID)
+    started = next(event for event in events if isinstance(event, RunStarted))
     assert started.queue_intent is not None
     started.queue_intent.payload["later"] = "mutation"
+    monkeypatch.setattr(outbox, "read_events", lambda _vault, _run_id: events)
 
     with pytest.raises(OrchestratorError, match="invalid queue intent"):
         drain_run_outbox(vault, queue, RUN_ID)
